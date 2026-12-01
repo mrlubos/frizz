@@ -26,8 +26,9 @@
 //
 // Pure index logic over the structural minimum.
 
-import { SIGNOFF_NUDGE_MARKER } from "@frizz/shared"
+import { awaitingStatus, mayHoldQuestionFence, questionFenceBlocks, SIGNOFF_NUDGE_MARKER } from "@frizz/shared"
 import { splitFenceBlocks } from "./fenceBlocks.ts"
+import { hasQuestionBlock } from "./questionBlocks.ts"
 
 export interface SignOffMsgLike {
   role: string
@@ -45,16 +46,36 @@ const delivered = (m: SignOffMsgLike) => m.role === "user" && !m.queued
 // reads it.
 const isSignOffNudge = (m: SignOffMsgLike) => m.wake === true && m.text.trimStart().startsWith(SIGNOFF_NUDGE_MARKER)
 
+// A quiet park (`status: working` or `status: watching`) with no question of its own: the server stamps
+// `signOff: true` on one that answers the human, runs to a write-up, or notes a `working` milestone so the
+// fold keeps its words in view, but it still signs nothing off (server sign-offs.ts) and never displaces an
+// earlier hand-off's awaiting card as the newest sign-off.
+function isQuietPark(m: SignOffMsgLike): boolean {
+  if (mayHoldQuestionFence(m.text) && (hasQuestionBlock(m.text) || questionFenceBlocks(m.text).length > 0)) return false
+  for (const seg of splitFenceBlocks(m.text)) {
+    if (seg.kind !== "fence") continue
+    if (seg.fenceKind !== "awaiting") return false
+    const status = awaitingStatus(seg.hints)
+    return status === "working" || status === "watching"
+  }
+  return false
+}
+
 /** The NEWEST sign-off after `from` (the human's last turn), oldest first, as the messages it spans: the
  *  newest marked message, the write-up it is an afterword to in its own turn (the server marks both, server
  *  sign-offs.ts writeUpBefore), and — when it ANSWERED FRIZZ'S REMINDER — the bare rest the reminder was
  *  about, and so on back. A worker that wrote its whole write-up and forgot the fence is reminded, and then
  *  often rests on the fence alone ("```done" over a one-line ledger): the write-up is the rest before it,
- *  and the server marks both. Empty when nothing after `from` signed off. */
+ *  and the server marks both. A quiet park kept for its words alone is stepped over when an earlier real
+ *  sign-off stands after `from`. Empty when nothing after `from` signed off. */
 export function latestSignOffs(messages: readonly SignOffMsgLike[], from: number): number[] {
   let at = messages.length - 1
-  while (at > from && messages[at].signOff !== true) at--
-  if (at <= from) return []
+  while (at > from && (messages[at].signOff !== true || isQuietPark(messages[at]))) at--
+  if (at <= from) {
+    at = messages.length - 1
+    while (at > from && messages[at].signOff !== true) at--
+    if (at <= from) return []
+  }
   const out = [at]
   for (;;) {
     let opened = at - 1

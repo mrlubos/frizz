@@ -16,6 +16,18 @@ test("the newest sign-off after the human's turn, past the quiet rounds behind i
     wake("CI passed"), say("```awaiting\nstatus: watching\n```"), rest,
   ]
   assert.deepEqual(latestSignOffs(messages, 0), [2])
+  // A quiet park kept for its words (a `status: working` milestone note, or a 400+ char `watching` note)
+  // stays in `stretchSignOffs`, but never takes the newest slot from a real hand-off before it.
+  const withWorkingNote = [
+    human("Port it."),
+    say("Three audits are ready.\n\n```awaiting\nagents: [a1, a2]\nstatus: needs_input\nfor: 1h\n---\nRead `audits/`.\n```", true),
+    rest,
+    wake("Agent a1 completed"),
+    say("a1 landed slice 2; a2 is still running.\n\n```awaiting\nagents: [a2]\nstatus: working\nfor: 1h\n```", true),
+    rest,
+  ]
+  assert.deepEqual(latestSignOffs(withWorkingNote, 0), [1])
+  assert.deepEqual(stretchSignOffs(withWorkingNote, 0), [1, 4])
   // Nothing at or before the human's turn counts: they have answered it.
   assert.deepEqual(latestSignOffs([say("Old hand-off.", true), rest, human("Now this."), say("Working.")], 2), [])
   assert.deepEqual(latestSignOffs([], 0), [])

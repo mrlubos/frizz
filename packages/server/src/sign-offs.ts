@@ -89,7 +89,7 @@ export type RestReading = "signOff" | "quiet" | "bare"
 // transcript with 954 rests (measured 2026-11-06). The Claude projection hands back its retained fold's
 // own message objects on every read, so a reading keyed on the object is paid once; the text rides along
 // because the newest message can still grow in place.
-const readings = new WeakMap<object, { text: string; reading: RestReading | undefined; fence?: { text: string | undefined } }>()
+const readings = new WeakMap<object, { text: string; reading: RestReading | undefined; fence?: { text: string | undefined }; working?: boolean }>()
 function readingOf(m: TranscriptMessage | undefined): RestReading | undefined {
   if (!m) return undefined
   const hit = readings.get(m)
@@ -124,10 +124,15 @@ export function readRestMessage(m: Pick<TranscriptMessage, "text"> | undefined):
   return status === "working" || status === "watching" ? "quiet" : "signOff"
 }
 
-function isWorkingPark(m: Pick<TranscriptMessage, "text"> | undefined): boolean {
+function isWorkingPark(m: TranscriptMessage | undefined): boolean {
   if (!m) return false
-  const fence = parseSignalFence(m.text)
-  return fence?.kind === "awaiting" && awaitingStatus(fence.hints) === "working"
+  readingOf(m)
+  const hit = readings.get(m)!
+  hit.working ??= (() => {
+    const fence = parseSignalFence(m.text)
+    return fence?.kind === "awaiting" && awaitingStatus(fence.hints) === "working"
+  })()
+  return hit.working
 }
 
 // The message a turn RESTED ON: the newest agent prose before its `rest` divider, stepping over dividers,
@@ -241,8 +246,7 @@ export function readRests(messages: readonly TranscriptMessage[]): Rest[] {
     const writeUp = marked >= 0 ? writeUpBefore(messages, turnStart, marked) : -1
     const prevNudged = rests.at(-1)?.nudged === true
     const said = reading === "quiet" && at >= 0 ? wordsSaid(messages[at].text) : 0
-    const working = reading === "quiet" && at >= 0 && isWorkingPark(messages[at])
-    const says = said > 0 && (answering || said >= WRITE_UP_CHARS || (working && !prevNudged))
+    const says = said > 0 && (answering || said >= WRITE_UP_CHARS || (!prevNudged && isWorkingPark(messages[at])))
     rests.push({ at: marked, writeUp, reading, nudged: nudgedAfter(messages, r), says, midTurn })
     answering = false
     turnStart = r + 1
