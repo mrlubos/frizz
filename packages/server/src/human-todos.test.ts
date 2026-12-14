@@ -92,6 +92,14 @@ test("a typed Done closes what its rest listed, with no tick behind it, until th
 test("a signed-off thread owes nothing, and keeps what was done", () => {
   const steps = foldHumanSteps([], items(SIGN_IN, APPROVE), 10)
   assert.deepEqual(shown(steps, [tick(SIGN_IN, 15, 16)], { finished: true }), [[SIGN_IN, true, false]])
+  // A tick never sent is the record of what was done, not a report still owed: no card or prompt box may
+  // send it to a worker that has signed off (pullfrog on colinhacks/frizz#294).
+  assert.deepEqual(shown(steps, [tick(SIGN_IN, 15)]), [[SIGN_IN, true, true], [APPROVE, false, false]], "the control: unsent before the sign-off")
+  assert.deepEqual(shown(steps, [tick(SIGN_IN, 15)], { finished: true }), [[SIGN_IN, true, false]])
+  const retired = humanTodoView(steps, [tick(SIGN_IN, 15)], { retiredAt: 12 }).map((todo) => [todo.text, todo.done, todo.staged])
+  assert.deepEqual(retired, [[SIGN_IN, true, false]], "and the same for a registered done")
+  const relisted = humanTodoView(foldHumanSteps(steps, items(SIGN_IN), 20), [tick(SIGN_IN, 25)], { retiredAt: 12 }).map((todo) => [todo.text, todo.done, todo.staged])
+  assert.deepEqual(relisted, [[SIGN_IN, true, true]], "a step listed again after it is owed again")
 })
 
 test("the list is bounded, and the oldest items no fence lists go first", () => {

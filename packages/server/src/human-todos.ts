@@ -117,15 +117,17 @@ export function humanTodoView(
     const doneAt = stale && tick.done_at !== null && tick.done_at <= (tick.reported_at as number) ? null : tick?.done_at ?? null
     const reportedAt = stale ? null : tick?.reported_at ?? null
     const done = tick ? doneAt !== null : step.closedAt !== undefined
-    if (!done && (!step.listed || options.finished || (options.retiredAt !== undefined && step.listedAt <= options.retiredAt))) continue
+    const signedOff = options.finished === true || (options.retiredAt !== undefined && step.listedAt <= options.retiredAt)
+    if (!done && (!step.listed || signedOff)) continue
     todos.push({
       id: step.id,
       text: step.text,
       ...(step.body ? { body: step.body } : {}),
       done,
       // A tick a message still on its way already reports, as it stands now, is owed nothing more
-      // (delivery-ledger ticksOnTheirWay).
-      staged: tick ? done !== (reportedAt !== null) && options.onTheirWay?.get(step.id) !== done : false,
+      // (delivery-ledger ticksOnTheirWay). Nor is one the worker signed off over: it is the record of what
+      // was done, and no card or prompt box may report it to a worker that owes nothing (2026-12-14).
+      staged: tick && !signedOff ? done !== (reportedAt !== null) && options.onTheirWay?.get(step.id) !== done : false,
       ...(reportedAt !== null ? { reportedAt } : {}),
     })
   }
